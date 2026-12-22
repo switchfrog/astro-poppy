@@ -1,0 +1,42 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+concurrency: npm-release
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Verify tag and trusted publishing support
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          test "$(printf '%s\n' 11.5.1 "$(npm --version)" | sort -V | head -1)" = 11.5.1
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Publish the tested package
+        run: |
+          tag=latest
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            tag="${GITHUB_REF_NAME#*-}"
+            tag="${tag%%[.+]*}"
+            if [[ ! "$tag" =~ ^[a-zA-Z] || "$tag" == latest ]]; then tag=next; fi
+          fi
+          npm pack --ignore-scripts
+          npm publish ./astro-poppy-*.tgz --provenance --access public --tag "$tag"

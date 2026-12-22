@@ -1,0 +1,64 @@
+{
+  "name": "astro-poppy",
+  "version": "0.1.0",
+  "description": "Publish Personal Agent Protocol (Poppy 1.0) discovery and OAuth protected resource metadata with Astro",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/switchfrog/astro-poppy.git"
+  },
+  "homepage": "https://github.com/switchfrog/astro-poppy#readme",
+  "bugs": "https://github.com/switchfrog/astro-poppy/issues",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "keywords": [
+    "astro-integration",
+    "withastro",
+    "utility",
+    "astro",
+    "poppy",
+    "personal-agent-protocol",
+    "discovery"
+  ],
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && vitest run --no-fsModuleCache"
+  },
+  "peerDependencies": {
+    "astro": "^5.0.0 || ^6.0.0 || ^7.0.0"
+  },
+  "devDependencies": {
+    "@astrojs/cloudflare": "12.6.13",
+    "@astrojs/node": "9.5.5",
+    "@astrojs/sitemap": "3.7.8",
+    "@types/node": "^24",
+    "astro": "5.18.2",
+    "miniflare": "4.20260114.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}
