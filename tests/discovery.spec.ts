@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import {
   existsSync,
@@ -13,6 +12,7 @@ import { createServer, get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build as buildAstro } from "astro";
 import { Miniflare } from "miniflare";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -22,17 +22,18 @@ const metadata = "/.well-known/oauth-protected-resource";
 const issuer = "https://auth.example.test";
 const json = "application/json; charset=utf-8";
 
-function build(env: Record<string, string> = {}, outDir = "dist") {
-  execFileSync(process.execPath, ["../node_modules/astro/astro.js", "build", "--outDir", outDir], {
-    cwd: fixture,
-    env: { ...process.env, ...env },
-    encoding: "utf8",
-    stdio: "pipe",
-  });
+async function build(env: Record<string, string> = {}, outDir = "dist") {
+  vi.stubEnv("ASTRO_TELEMETRY_DISABLED", "1");
+  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+  try {
+    await buildAstro({ root: fixture, outDir, logLevel: "silent" });
+  } finally {
+    vi.unstubAllEnvs();
+  }
 }
 
 async function serve(outDir: string, env: Record<string, string> = {}) {
-  build(env, outDir);
+  await build(env, outDir);
   const { handler } = await import(fixture + outDir + "/server/entry.mjs");
   const server = createServer(handler).listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -270,8 +271,8 @@ it("retains a disabled issuer and permits child resources", async ({ onTestFinis
   });
 }, 120_000);
 
-it("rejects trailing-slash routing before advertising a broken issuer", () => {
-  expect(() => build({ TEST_SLASH: "always", TEST_ISSUER: issuer })).toThrow(
+it("rejects trailing-slash routing before advertising a broken issuer", async () => {
+  await expect(build({ TEST_SLASH: "always", TEST_ISSUER: issuer })).rejects.toThrow(
     /trailingSlash.*oauth-protected-resource/,
   );
 }, 60_000);
@@ -286,55 +287,91 @@ it("leaves app-owned metadata alone when opted out", async ({ onTestFinished }) 
   });
 }, 120_000);
 
-it("rejects an adapter-free export", () => {
-  expect(() => build({ TEST_ADAPTER: "none" })).toThrow(/Add an Astro adapter/);
+it("rejects an adapter-free export", async () => {
+  await expect(build({ TEST_ADAPTER: "none" })).rejects.toThrow(/Add an Astro adapter/);
 }, 60_000);
 
-it("rejects a second handler for a managed path", () => {
-  expect(() => build({ TEST_APP_METADATA: "duplicate" })).toThrow(
+it("rejects a second handler for a managed path", async () => {
+  await expect(build({ TEST_APP_METADATA: "duplicate" })).rejects.toThrow(
     /Duplicate.*oauth-protected-resource/,
   );
 }, 60_000);
 
-it("rejects wildcard prerendering of the discovery routes", () => {
-  expect(() => build({ TEST_PRERENDER: "true" })).toThrow(/Cannot prerender.*well-known/);
+it("rejects wildcard prerendering of the discovery routes", async () => {
+  await expect(build({ TEST_PRERENDER: "true" })).rejects.toThrow(/Cannot prerender.*well-known/);
 }, 60_000);
 
 it.for([poppy, metadata + ".html"])(
   "rejects a static asset that would bypass host checks: %s",
   { timeout: 60_000 },
-  (asset, { onTestFinished }) => {
+  async (asset, { onTestFinished }) => {
     const dir = mkdtempSync(join(tmpdir(), "astro-poppy-"));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     mkdirSync(join(dir, ".well-known"));
     writeFileSync(dir + asset, "{}");
-    expect(() => build({ TEST_PUBLIC_DIR: dir })).toThrow(/Static files bypass host checks/);
+    await expect(build({ TEST_PUBLIC_DIR: dir })).rejects.toThrow(
+      /Static files bypass host checks/,
+    );
   },
 );
 
 it("serves both on-demand routes in an otherwise static Cloudflare site", async ({
   onTestFinished,
 }) => {
-  build({ TEST_ADAPTER: "cloudflare", TEST_ISSUER: issuer });
-  expect(existsSync(fixture + "dist/_worker.js/index.js")).toBe(true);
-  expect(existsSync(fixture + "dist" + poppy)).toBe(false);
-  expect(existsSync(fixture + "dist" + metadata)).toBe(false);
-  const modulesRoot = fixture + "dist/_worker.js";
-  const chunks = readdirSync(modulesRoot, { recursive: true, encoding: "utf8" }).filter((path) =>
+  await build({
+    TEST_ADAPTER: "cloudflare",
+    TEST_ISSUER: issuer,
+    TEST_OPTIONS: JSON.stringify({ enabled: false }),
+  });
+  const cfWorker = fixture + ".cloudflare/output/v1/workers/default/";
+  const workerConfig = JSON.parse(readFileSync(cfWorker + "worker.config.json", "utf8")) as {
+    compatibilityDate: string;
+    manifest: { mainModule: string };
+  };
+  expect(existsSync(cfWorker + "bundle/" + workerConfig.manifest.mainModule)).toBe(true);
+  expect(existsSync(cfWorker + "assets" + poppy)).toBe(false);
+  expect(existsSync(cfWorker + "assets" + metadata)).toBe(false);
+  const modulesRoot = cfWorker + "bundle";
+  const files = readdirSync(modulesRoot, { recursive: true, encoding: "utf8" }).filter((path) =>
     path.endsWith(".mjs"),
   );
   const worker = new Miniflare({
-    modulesRoot,
-    modules: ["index.js", ...chunks].map((path) => ({
-      type: "ESModule",
-      path: join(modulesRoot, path),
-    })),
-    compatibilityDate: "2026-01-14",
-    compatibilityFlags: ["nodejs_compat"],
-    bindings: { POPPY_ENABLED: true, POPPY_HOSTS: '["shop.example.test"]' },
+    host: "127.0.0.1",
+    cf: false,
+    enableDevRegistry: false,
+    logRequests: false,
+    workers: [
+      {
+        config: {
+          name: "astro-poppy",
+          compatibilityDate: workerConfig.compatibilityDate,
+          manifest: {
+            mainModule: workerConfig.manifest.mainModule,
+            modulesRoot,
+            modules: Object.fromEntries(
+              files.map((file) => [
+                file.replaceAll("\\", "/"),
+                { type: "esm", contents: readFileSync(join(modulesRoot, file), "utf8") },
+              ]),
+            ),
+          },
+          assets: {
+            directory: cfWorker + "assets",
+            hasUserWorker: true,
+          },
+          env: {
+            ASSETS: { type: "assets" },
+            POPPY_ENABLED: { type: "text", value: "true" },
+            POPPY_HOSTS: { type: "text", value: '["shop.example.test"]' },
+          },
+        },
+      },
+    ],
   });
   onTestFinished(() => worker.dispose());
   const request = requests(Number((await worker.ready).port));
+  expect((await request("/en/")).status).toBe(200);
+  expect(await (await request("/robots.txt")).text()).toContain("sitemap-index.xml");
   for (const path of [poppy, metadata]) {
     const response = await request(path, "shop.example.test");
     expect(response.status).toBe(200);

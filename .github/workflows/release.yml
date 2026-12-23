@@ -15,19 +15,18 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Verify tag and trusted publishing support
         run: |
           test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
           test "$(printf '%s\n' 11.5.1 "$(npm --version)" | sort -V | head -1)" = 11.5.1
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
       - name: Publish the tested package
@@ -39,4 +38,4 @@ jobs:
             if [[ ! "$tag" =~ ^[a-zA-Z] || "$tag" == latest ]]; then tag=next; fi
           fi
           npm pack --ignore-scripts
-          npm publish ./astro-poppy-*.tgz --provenance --access public --tag "$tag"
+          npm publish ./astro-poppy-*.tgz --ignore-scripts --provenance --access public --tag "$tag"

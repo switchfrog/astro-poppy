@@ -15,12 +15,12 @@ export default defineConfig({
     TEST_ADAPTER === "node"
       ? node({ mode: "middleware" })
       : TEST_ADAPTER === "cloudflare"
-        ? cloudflare()
+        ? cloudflare({ persistState: false })
         : undefined,
   i18n: {
     locales: ["en", "fr"],
     defaultLocale: "en",
-    routing: { prefixDefaultLocale: true },
+    routing: { prefixDefaultLocale: true, redirectToDefaultLocale: true },
   },
   integrations: [
     sitemap(),

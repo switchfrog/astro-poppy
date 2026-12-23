@@ -52,13 +52,16 @@
     "astro": "^5.0.0 || ^6.0.0 || ^7.0.0"
   },
   "devDependencies": {
-    "@astrojs/cloudflare": "12.6.13",
-    "@astrojs/node": "9.5.5",
+    "@astrojs/cloudflare": "15.0.0",
+    "@astrojs/node": "11.2.1",
     "@astrojs/sitemap": "3.7.8",
-    "@types/node": "^24",
-    "astro": "5.18.2",
-    "miniflare": "4.20260114.0",
+    "@types/node": "26.6.12",
+    "astro": "7.5.2",
+    "miniflare": "5.20261217.1",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "css-what": "8.1.0"
   }
 }
