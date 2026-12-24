@@ -4,7 +4,12 @@
     "module": "NodeNext",
     "types": ["node"],
     "strict": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "poppy-core": ["../../packages/poppy-core/src/index.ts"]
+    }
   },
   "include": ["src", "scripts", "tests", "fixture"]
 }

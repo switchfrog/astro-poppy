@@ -1,7 +1,7 @@
 {
   "name": "astro-poppy",
   "version": "0.1.0",
-  "description": "Publish Personal Agent Protocol (Poppy 1.0) discovery and OAuth protected resource metadata with Astro",
+  "description": "Astro integration for Personal Agent Protocol (Poppy) discovery at /.well-known/poppy.json and OAuth protected resource metadata (RFC 9728)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/switchfrog/astro-poppy.git"
@@ -23,7 +23,16 @@
     "astro",
     "poppy",
     "personal-agent-protocol",
-    "discovery"
+    "discovery",
+    "ssr",
+    "poppy.json",
+    "agent-discovery",
+    "ai-agents",
+    "well-known",
+    "oauth",
+    "rfc9728",
+    "mcp",
+    "openapi"
   ],
   "type": "module",
   "files": [
@@ -31,37 +40,66 @@
   ],
   "exports": {
     ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
       "require": {
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
-      },
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      }
     },
     "./package.json": "./package.json"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.mts",
   "scripts": {
-    "build": "node scripts/build.ts",
+    "build": "tsdown",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && vitest run --no-fsModuleCache"
+  },
+  "tsdown": {
+    "entry": [
+      "src/index.ts",
+      "src/discovery.ts"
+    ],
+    "deps": {
+      "neverBundle": [
+        "astro:env/server",
+        "virtual:astro-poppy/config"
+      ]
+    },
+    "format": [
+      "esm",
+      "cjs"
+    ],
+    "cjsDefault": false,
+    "dts": true,
+    "clean": true
   },
   "peerDependencies": {
     "astro": "^5.0.0 || ^6.0.0 || ^7.0.0"
   },
   "devDependencies": {
     "@astrojs/cloudflare": "15.0.0",
-    "@astrojs/node": "11.2.1",
+    "@astrojs/node": "11.2.2",
     "@astrojs/sitemap": "3.7.8",
     "@types/node": "26.6.12",
-    "astro": "7.5.2",
+    "astro": "7.5.3",
     "miniflare": "5.20261217.1",
-    "typescript": "5.9.3",
-    "vitest": "5.1.2"
+    "typescript": "7.1.2",
+    "vitest": "5.1.2",
+    "tsdown": "0.23.11"
   },
   "overrides": {
-    "css-what": "8.1.0"
-  }
+    "svgo@^4.0.0": {
+      "css-select": "^7.0.0",
+      "css-what": "^8.1.0"
+    }
+  },
+  "dependencies": {
+    "poppy-core": "^0.1.0"
+  },
+  "module": "./dist/index.mjs"
 }

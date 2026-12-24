@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import type { AstroIntegration } from "astro";
 import { envField } from "astro/config";
+import { discoveryPath, metadataPath } from "poppy-core";
 import { parseOptions, type PoppyOptions } from "./options.js";
 
 export type { PoppyOptions };
@@ -9,9 +10,9 @@ const id = "virtual:astro-poppy/config";
 
 /** Publish Poppy discovery on demand at the origin's well-known URLs. */
 export default function poppy(input: PoppyOptions): AstroIntegration {
-  const { manageOAuthRoute, ...options } = parseOptions(input ?? {});
-  const paths = ["/.well-known/poppy.json"];
-  if (manageOAuthRoute) paths.push("/.well-known/oauth-protected-resource");
+  const { config: parsed, hosts, cacheControl } = parseOptions(input);
+  const { manageOAuthRoute, document, scopes_supported } = parsed;
+  const paths = manageOAuthRoute ? [discoveryPath, metadataPath] : [discoveryPath];
   return {
     name: "astro-poppy",
     hooks: {
@@ -26,14 +27,14 @@ export default function poppy(input: PoppyOptions): AstroIntegration {
             "[astro-poppy] Set trailingSlash to 'ignore' or 'never' for /.well-known/oauth-protected-resource, or serve that exact URL yourself with manageOAuthRoute: false.",
           );
         }
-        if (!options.hosts.includes(options.organization.domain)) {
+        if (!hosts.some((host) => host === input.organization.domain.toLowerCase())) {
           logger.warn("hosts replaces the default allowlist and excludes organization.domain");
         }
         if (
-          options.web.browser_session_endpoint &&
-          options.auth &&
-          !options.auth.disabled &&
-          !options.scopes?.includes("poppy:browser-sign-in")
+          document.web.browser_session_endpoint &&
+          document.auth &&
+          !document.auth.disabled &&
+          !scopes_supported?.includes("poppy:browser-sign-in")
         ) {
           logger.warn(
             "Browser join with sign-in requires poppy:browser-sign-in. Verify your issuer supports it or list it in oauth.scopes_supported.",
@@ -50,7 +51,8 @@ export default function poppy(input: PoppyOptions): AstroIntegration {
                   if (source === id) return "\0" + id;
                 },
                 load(source) {
-                  if (source === "\0" + id) return "export default " + JSON.stringify(options);
+                  if (source === "\0" + id)
+                    return `export default JSON.parse(${JSON.stringify(JSON.stringify({ config: parsed, hosts, cacheControl }))})`;
                 },
               },
             ],
@@ -69,7 +71,7 @@ export default function poppy(input: PoppyOptions): AstroIntegration {
           }
           injectRoute({
             pattern,
-            entrypoint: new URL("../dist/discovery.js", import.meta.url),
+            entrypoint: new URL("../dist/discovery.mjs", import.meta.url),
             prerender: false,
           });
         }

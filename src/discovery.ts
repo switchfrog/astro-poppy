@@ -1,88 +1,86 @@
 import type { APIRoute } from "astro";
 import { getSecret } from "astro:env/server";
-import config from "virtual:astro-poppy/config";
-import { parseHosts, type Host } from "./host.js";
+import { createResponder, parseOptions, type Host, type HttpsUrl } from "poppy-core";
+import settings from "virtual:astro-poppy/config";
 
 export const prerender = false;
 
-const { enabled, organization, hosts, scopes, cacheControl, supported_versions, ...discovery } =
-  config;
-const headers = {
-  "Content-Type": "application/json; charset=utf-8",
-  "Cache-Control": "no-store",
-  "X-Content-Type-Options": "nosniff",
-  Vary: "Host",
-};
+const { config, hosts, cacheControl } = settings;
 const warned = new Set<string>();
-const success = { headers: { ...headers, "Cache-Control": cacheControl } };
 
 function invalid(name: string) {
   if (!warned.has(name)) {
     warned.add(name);
     console.warn(
-      "[astro-poppy] Invalid " + name + "; discovery disabled. Check the deployment environment.",
+      `[astro-poppy] Invalid ${name}; discovery disabled. Check the deployment environment.`,
     );
   }
 }
 
-function runtimeHosts(value: string | undefined): Host[] {
-  if (value === undefined) return hosts;
-  let allowed;
-  try {
-    allowed = parseHosts(JSON.parse(value));
-  } catch {
-    allowed = undefined;
-  }
-  if (!allowed) invalid("POPPY_HOSTS");
-  return allowed ?? [];
+function compile(allowed: readonly Host[]) {
+  const versions = config.document.supported_versions;
+  return new Map(
+    allowed.map((domain) => {
+      const supported_versions =
+        versions &&
+        Object.fromEntries(
+          Object.entries(versions).map(([key, url]) => [
+            key,
+            url.replace(/^https:\/\/[^/?#]+/, "https://" + domain) as HttpsUrl,
+          ]),
+        );
+      return [
+        String(domain),
+        createResponder({
+          ...config,
+          enabled: true,
+          resources: [{ domain, paths: [] }],
+          document: { ...config.document, supported_versions },
+        }).respond,
+      ];
+    }),
+  );
 }
 
-function missing() {
-  return Response.json({ error: "not_found" }, { status: 404, headers });
-}
+const defaults = compile(hosts);
+let override: string | undefined;
+let handlers = defaults;
 
 export const GET: APIRoute = ({ request, routePattern }) => {
-  const metadata = routePattern === "/.well-known/oauth-protected-resource";
-  if (metadata && !discovery.auth) return missing();
-  const active = getSecret("POPPY_ENABLED") ?? String(enabled);
-  if (active !== "true") {
-    if (active !== "false") invalid("POPPY_ENABLED");
-    return missing();
+  const active = getSecret("POPPY_ENABLED") ?? String(config.enabled);
+  if (active !== "true" && active !== "false") invalid("POPPY_ENABLED");
+  const value = getSecret("POPPY_HOSTS");
+  if (value !== override) {
+    override = value;
+    try {
+      const organization = { ...config.organization, domain: hosts[0] };
+      handlers =
+        value === undefined
+          ? defaults
+          : compile(parseOptions({ organization, hosts: JSON.parse(value) }).hosts);
+    } catch {
+      invalid("POPPY_HOSTS");
+      handlers = new Map();
+    }
   }
   const host = request.headers
     .get("host")
-    ?.replace(/^([^:]+):443$/, "$1")
-    .toLowerCase();
-  const domain = runtimeHosts(getSecret("POPPY_HOSTS")).find((item) => item === host);
-  if (!domain) return missing();
+    ?.toLowerCase()
+    .replace(/^([^:]+):443$/, "$1");
+  const result =
+    active === "true" && host
+      ? handlers.get(host)?.({ path: routePattern, host, method: request.method })
+      : undefined;
+  if (!result) return Response.json({ error: "not_found" }, { status: 404, headers });
+  if (result.status === 200) result.headers["Cache-Control"] = cacheControl;
+  return new Response(result.body, result);
+};
 
-  if (metadata && discovery.auth) {
-    return Response.json(
-      {
-        resource: "https://" + domain,
-        authorization_servers: [discovery.auth.issuer],
-        scopes_supported: scopes,
-      },
-      success,
-    );
-  }
-  const versions =
-    supported_versions &&
-    Object.fromEntries(
-      Object.entries(supported_versions).map(([version, url]) => [
-        version,
-        url.replace(/^https:\/\/[^/?#]+/, "https://" + domain),
-      ]),
-    );
-  return Response.json(
-    {
-      protocol_version: "1.0",
-      organization: { ...organization, domain },
-      ...discovery,
-      supported_versions: versions,
-    },
-    success,
-  );
+const headers = {
+  "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  Vary: "Host",
 };
 
 export const HEAD = GET;
