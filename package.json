@@ -74,8 +74,12 @@
       "esm",
       "cjs"
     ],
-    "cjsDefault": false,
-    "dts": true,
+    "outputOptions": {
+      "exports": "named"
+    },
+    "dts": {
+      "cjsDefault": false
+    },
     "clean": true
   },
   "peerDependencies": {
@@ -90,7 +94,7 @@
     "miniflare": "5.20261217.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2",
-    "tsdown": "0.23.11"
+    "tsdown": "0.23.12"
   },
   "overrides": {
     "svgo@^4.0.0": {
